@@ -9,7 +9,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-let currentDate = new Date(2026, 10, 1);
+let currentDate = new Date();
 let currentPeriod = '30d';
 let deferredPrompt = null;
 
@@ -685,7 +685,7 @@ function renderVariableExpensesBreakdown(entries) {
   if (!container) return;
   container.innerHTML = '';
 
-  const excludedCategories = ['Bydlení', 'Energie', 'Závazky', 'Komunikace', 'Investice'];
+  const excludedCategories = ['Bydlení', 'Energie', 'Závazky', 'Splátky půjček', 'Dluhy', 'Internet a telefon', 'Komunikace', 'Investice', 'Spoření', 'Převod mezi vlastními účty', 'Vklad hotovosti', 'Výběr hotovosti'];
   const varSums = {};
   let totalVarAmount = 0;
 
@@ -705,15 +705,22 @@ function renderVariableExpensesBreakdown(entries) {
 
   const sorted = Object.keys(varSums).sort((a, b) => varSums[b] - varSums[a]);
   const varColors = {
+    'Potraviny': '#10b981',
     'Jídlo & Potraviny': '#10b981',
+    'Doprava': '#f97316',
+    'Auto a koloběžka': '#fb923c',
     'Doprava & Benzín': '#f97316',
+    'Domácnost': '#38bdf8',
     'Drogerie & Domácnost': '#38bdf8',
+    'Restaurace a kavárny': '#fbbf24',
     'Restaurace & Občerstvení': '#fbbf24',
+    'Elektronika': '#a855f7',
     'Elektro & Nářadí': '#a855f7',
     'Zvířata': '#84cc16',
+    'Zdraví a léky': '#14b8a6',
     'Zdraví & Lékárna': '#14b8a6',
-    'Služby': '#ec4899',
-    'Ostatní': '#64748b'
+    'Předplatné a služby': '#ec4899',
+    'Služby': '#ec4899'
   };
 
   sorted.forEach(cat => {
@@ -760,13 +767,22 @@ function renderCategoryBreakdown(entries) {
   const catColors = {
     'Energie': '#f59e0b',
     'Závazky': '#ef4444',
+    'Splátky půjček': '#ef4444',
+    'Dluhy': '#dc2626',
     'Bydlení': '#0ea5e9',
+    'Internet a telefon': '#8b5cf6',
     'Komunikace': '#8b5cf6',
+    'Předplatné a služby': '#ec4899',
     'Služby': '#ec4899',
+    'Potraviny': '#10b981',
     'Jídlo & Potraviny': '#10b981',
+    'Domácnost': '#06b6d4',
     'Drogerie & Domácnost': '#06b6d4',
+    'Doprava': '#f97316',
+    'Auto a koloběžka': '#fb923c',
     'Doprava & Benzín': '#f97316',
     'Investice': '#6366f1',
+    'Spoření': '#3b82f6',
     'Zvířata': '#84cc16'
   };
 
@@ -989,10 +1005,10 @@ function setupQuickEntryButtons() {
   const btnSal = document.getElementById('btn-quick-salary');
   const fabBtn = document.getElementById('fab-add-btn');
 
-  if (btnInc) btnInc.onclick = () => openEntryWithType('income');
-  if (btnExp) btnExp.onclick = () => openEntryWithType('expense');
+  if (btnInc) btnInc.onclick = () => openEntryWithType('income', 'Ostatní příjmy');
+  if (btnExp) btnExp.onclick = () => openEntryWithType('expense', 'Potraviny');
   if (btnSal) btnSal.onclick = () => openEntryWithType('income', 'Výplata', 'Výplata');
-  if (fabBtn) fabBtn.onclick = () => openEntryWithType('expense');
+  if (fabBtn) fabBtn.onclick = () => openEntryWithType('expense', 'Potraviny');
 }
 
 function setupPaymentsModal() {
@@ -1061,7 +1077,7 @@ function setupPaymentsModal() {
     const amountCzk = parseFloat(amountInput ? amountInput.value : 0);
 
     const categoryInput = document.getElementById('entry-category');
-    const category = categoryInput ? categoryInput.value : 'Ostatní';
+    const category = categoryInput ? categoryInput.value : (isIncome ? 'Ostatní příjmy' : 'Ostatní výdaje');
 
     const dayInput = document.getElementById('entry-day');
     const day = parseInt(dayInput ? dayInput.value : 10, 10) || 10;
@@ -1148,7 +1164,7 @@ function setupTransferModal() {
         monthYear: monthKey,
         title: 'Výběr z bankomatu (do peněženky)',
         amount: amountCents,
-        category: 'Ostatní',
+        category: 'Výběr hotovosti',
         day: today,
         wallet: 'bank',
         isIncome: false,
@@ -1159,7 +1175,7 @@ function setupTransferModal() {
         monthYear: monthKey,
         title: 'Vklad hotovosti (z bankomatu)',
         amount: amountCents,
-        category: 'Ostatní',
+        category: 'Vklad hotovosti',
         day: today,
         wallet: 'cash',
         isIncome: true,
@@ -1170,7 +1186,7 @@ function setupTransferModal() {
         monthYear: monthKey,
         title: 'Vklad na bankovní účet',
         amount: amountCents,
-        category: 'Ostatní',
+        category: 'Vklad hotovosti',
         day: today,
         wallet: 'cash',
         isIncome: false,
@@ -1181,7 +1197,7 @@ function setupTransferModal() {
         monthYear: monthKey,
         title: 'Příchozí vklad hotovosti',
         amount: amountCents,
-        category: 'Ostatní',
+        category: 'Převod mezi vlastními účty',
         day: today,
         wallet: 'bank',
         isIncome: true,
@@ -1192,6 +1208,40 @@ function setupTransferModal() {
     modal.classList.add('hidden');
     await loadMonthData();
   };
+}
+
+// Pomocná funkce: zapíše potvrzenou splátku dluhu tak, aby se v účetnictví započetla jen jednou
+async function recordConfirmedLoanPayment(debt, payAmountCents, labelPrefix = 'Splátka dluhu') {
+  const monthKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
+  const allEntries = await dbGetAll('entries');
+  const debtNameLower = (debt.name || '').toLowerCase();
+
+  const existingUnpaid = allEntries.find(e =>
+    e.monthYear === monthKey &&
+    !e.isIncome &&
+    !e.paid &&
+    e.amount === payAmountCents &&
+    (e.title || '').toLowerCase().includes(debtNameLower)
+  );
+
+  if (existingUnpaid) {
+    existingUnpaid.paid = true;
+    existingUnpaid.title = `${labelPrefix}: ${debt.name}`;
+    existingUnpaid.category = 'Splátky půjček';
+    existingUnpaid.wallet = 'bank';
+    await dbSet('entries', existingUnpaid);
+  } else {
+    await dbAdd('entries', {
+      monthYear: monthKey,
+      title: `${labelPrefix}: ${debt.name}`,
+      amount: payAmountCents,
+      category: 'Splátky půjček',
+      day: new Date().getDate(),
+      wallet: 'bank',
+      isIncome: false,
+      paid: true
+    });
+  }
 }
 
 async function renderGoals() {
@@ -1532,7 +1582,7 @@ function setupDebtsManagement() {
         monthYear: monthKey,
         title: `Úhrada dluhu: ${debt.name} (${targetItem.label})`,
         amount: actualDeduct,
-        category: 'Příjmy',
+        category: 'Vrácené peníze',
         day: new Date().getDate(),
         wallet: 'bank',
         isIncome: true,
@@ -1706,17 +1756,7 @@ async function renderDebts() {
         d.total -= payAmount;
         await dbSet('debts', d);
 
-        const monthKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
-        await dbAdd('entries', {
-          monthYear: monthKey,
-          title: `Splátka dluhu: ${d.name}`,
-          amount: payAmount,
-          category: 'Závazky',
-          day: new Date().getDate(),
-          wallet: 'bank',
-          isIncome: false,
-          paid: true
-        });
+        await recordConfirmedLoanPayment(d, payAmount, 'Splátka dluhu');
 
         await loadMonthData();
         await renderDebts();
@@ -1863,18 +1903,7 @@ function setupDebtTxModal() {
       debt.total -= actualPay;
 
       await dbSet('debts', debt);
-
-      const monthKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
-      await dbAdd('entries', {
-        monthYear: monthKey,
-        title: `Mimořádná splátka: ${debt.name}`,
-        amount: actualPay,
-        category: 'Závazky',
-        day: new Date().getDate(),
-        wallet: 'bank',
-        isIncome: false,
-        paid: true
-      });
+      await recordConfirmedLoanPayment(debt, actualPay, 'Mimořádná splátka');
 
       modalExtra.classList.add('hidden');
       alert(`Mimořádná splátka ${extraCzk.toLocaleString('cs-CZ')} Kč proběhla. Jistina i datum doplacení byly okamžitě přepočítány.`);
@@ -2449,7 +2478,6 @@ function drawDonutChart(canvasId, percent) {
   const ctx = canvas.getContext('2d');
 
   const dpr = window.devicePixelRatio || 1;
-  // FIX: Pevná velikost přímo pro 100x100 pixelů odpovídající kontejneru
   canvas.width = 100 * dpr;
   canvas.height = 100 * dpr;
   ctx.scale(dpr, dpr);
@@ -3109,37 +3137,37 @@ function detectCategoryFromAirBank(desc, isIncome) {
   const t = desc.toLowerCase();
 
   if (isIncome) {
-    if (t.includes('web') || t.includes('affil') || t.includes('reklama') || t.includes('kolobeznik')) return 'Web & Projekty';
-    if (t.includes('investown') || t.includes('portu') || t.includes('rentier') || t.includes('výnos') || t.includes('dividenda')) return 'Investice';
+    if (t.includes('web') || t.includes('affil') || t.includes('reklama') || t.includes('kolobeznik')) return 'Podnikání';
+    if (t.includes('investown') || t.includes('portu') || t.includes('rentier') || t.includes('výnos') || t.includes('dividenda')) return 'Úroky';
     if (t.includes('mzda') || t.includes('plat') || t.includes('výplata') || t.includes('datart')) return 'Výplata';
-    return 'Příjmy';
+    return 'Ostatní příjmy';
   }
 
   if (t.includes('čez') || t.includes('cez') || t.includes('innogy') || t.includes('e.on')) return 'Energie';
-  if (t.includes('provident') || t.includes('avafin') || t.includes('crediton') || t.includes('splátka')) return 'Závazky';
-  if (t.includes('t-mobile') || t.includes('vodafone') || t.includes('o2')) return 'Komunikace';
+  if (t.includes('provident') || t.includes('avafin') || t.includes('crediton') || t.includes('splátka')) return 'Splátky půjček';
+  if (t.includes('t-mobile') || t.includes('vodafone') || t.includes('o2')) return 'Internet a telefon';
   if (t.includes('sipo') || t.includes('nájem') || t.includes('odpad') || t.includes('nemovitost')) return 'Bydlení';
-  if (t.includes('spotify') || t.includes('openai') || t.includes('chatgpt') || t.includes('google') || t.includes('česká televize')) return 'Služby';
+  if (t.includes('spotify') || t.includes('openai') || t.includes('chatgpt') || t.includes('google') || t.includes('česká televize')) return 'Předplatné a služby';
   if (t.includes('investown') || t.includes('penzij') || t.includes('portu') || t.includes('zlato') || t.includes('slitek')) return 'Investice';
 
   if (t.includes('albert') || t.includes('lidl') || t.includes('kaufland') || t.includes('billa') || t.includes('penny') || t.includes('tesco') || t.includes('pekař') || t.includes('potraviny')) {
-    return 'Jídlo & Potraviny';
+    return 'Potraviny';
   }
 
   if (t.includes('ručení') || t.includes('benzina') || t.includes('orlen') || t.includes('omv') || t.includes('shell') || t.includes('mol') || t.includes('eurooil') || t.includes('čerpací') || t.includes('nafta') || t.includes('benzín')) {
-    return 'Doprava & Benzín';
+    return 'Auto a koloběžka';
   }
 
   if (t.includes('dm drogerie') || t.includes('rossmann') || t.includes('teta') || t.includes('drogerie') || t.includes('action')) {
-    return 'Drogerie & Domácnost';
+    return 'Osobní péče a kosmetika';
   }
 
   if (t.includes('restaurace') || t.includes('hospoda') || t.includes('bistro') || t.includes('kebab') || t.includes('pivnice') || t.includes('kavárna') || t.includes('mcdonald') || t.includes('kfc')) {
-    return 'Restaurace & Občerstvení';
+    return 'Restaurace a kavárny';
   }
 
   if (t.includes('datart') || t.includes('alza') || t.includes('czc') || t.includes('obi') || t.includes('hornbach') || t.includes('bauhaus') || t.includes('železářství')) {
-    return 'Elektro & Nářadí';
+    return 'Elektronika';
   }
 
   if (t.includes('zoo') || t.includes('super zoo') || t.includes('pet center') || t.includes('zvěrokruh') || t.includes('krmiv')) {
@@ -3147,10 +3175,10 @@ function detectCategoryFromAirBank(desc, isIncome) {
   }
 
   if (t.includes('lékárna') || t.includes('dr.max') || t.includes('benu') || t.includes('optik') || t.includes('terapie')) {
-    return 'Zdraví & Lékárna';
+    return 'Zdraví a léky';
   }
 
-  return 'Ostatní útrata';
+  return 'Ostatní výdaje';
 }
 
 async function parseAndImportAirBankCsv(csvText) {
